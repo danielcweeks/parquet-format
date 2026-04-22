@@ -904,7 +904,17 @@ struct ColumnMetaData {
   /** Optional key/value metadata **/
   8: optional list<KeyValue> key_value_metadata
 
-  /** Byte offset from beginning of file to first data page **/
+  /** Byte offset from beginning of file to first data page.
+   *
+   * A value of -1 indicates that pages in this column chunk are not
+   * contiguous in the file. Readers MUST use the OffsetIndex
+   * (via ColumnChunk.offset_index_offset) to locate individual pages.
+   * The OffsetIndex MUST be present when this value is -1.
+   *
+   * Readers that do not support non-contiguous pages MUST treat
+   * this column chunk as unreadable rather than attempting to
+   * scan from an invalid offset.
+   */
   9: required i64 data_page_offset
 
   /** Byte offset from beginning of file to root index page **/
@@ -989,6 +999,10 @@ struct ColumnChunk {
    * location is wrong. This field is now deprecated and should not be used.
    * Writers should set this field to 0 if no ColumnMetaData has been written outside
    * the footer.
+   *
+   * Writers MUST set this to -1 when data_page_offset in the
+   * ColumnMetaData is -1 (non-contiguous pages), ensuring that older
+   * readers fail immediately rather than reading invalid data.
    */
   2: required i64 file_offset = 0
 
@@ -1157,8 +1171,15 @@ struct PageLocation {
  */
 struct OffsetIndex {
   /**
-   * PageLocations, ordered by increasing PageLocation.offset. It is required
+   * PageLocations, ordered by increasing first_row_index. It is required
    * that page_locations[i].first_row_index < page_locations[i+1].first_row_index.
+   *
+   * When ColumnMetaData.data_page_offset is -1, page offsets need not be
+   * increasing or contiguous — each PageLocation.offset independently
+   * identifies the page's position in the file.
+   *
+   * When ColumnMetaData.data_page_offset is not -1 (legacy behavior),
+   * page_locations must also be ordered by increasing PageLocation.offset.
    */
   1: required list<PageLocation> page_locations
   /**
